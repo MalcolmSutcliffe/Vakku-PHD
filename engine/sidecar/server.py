@@ -5,6 +5,7 @@
   POST /search       {"state": <the bridge's combat state>, "settings": {name: value}, "time_budget": seconds, "use_potions": false}
                      -> {"action": <bridge action>, "stats": {...}, "warnings": [...]}   (a SearchConfig field or group field by name in `settings`;
                         a card the engine does not model is searched as a Wound and named in `warnings`)
+  POST /choose       {"state", "play": the action made from it, "offered": [{"id", "is_upgraded"}] the pick screen's cards, "settings", "time_budget"} -> {"picks": [{"id", "upgraded"}]}
   POST /fight_over   drops the kept search tree
   POST /shutdown     stops the server
 
@@ -90,6 +91,45 @@ class Searcher:
             finally:
                 self.searching = False
             return {"action": action, "stats": stats, "warnings": warnings}
+
+    def choose(self, state : dict, play : dict, offered : list, settings : dict, time_budget : float) -> dict:
+        """The cards to take on a pick screen that `play` opens. The state is the one `play` is made from; the play is made in the sim,
+        the screen's own cards replace the options the sim drew (Seeker Strike), and the picks are searched one at a time.
+        Returns {"picks": [{"id", "upgraded"}, ...]}: empty when the play asks for nothing here."""
+        from agents.sts2_MCTS.params import SearchConfig
+        from sts2_lite.combat import CombatSimulator, CombatState
+        settings = dict(settings)
+        settings.pop("potion_prices", None)
+        try:
+            config = SearchConfig(time_budget=time_budget).tuned(**settings)
+            combat_state = CombatState.from_dict(state)
+        except (KeyError, ValueError, TypeError, AttributeError) as e:
+            raise SearchError(422, "unknown_content", f"{type(e).__name__}: {e}")
+        sim = CombatSimulator(combat_state)
+        sim.perform_action(play)
+        pending = combat_state.pending_choice
+        if pending is None:
+            return {"picks" : []}
+        combat_state.adopt_offer(offered)
+        combat_state.adopt_hand(offered)
+        picks = []
+        with self._lock:
+            self.searching = True
+            try:
+                for _ in range(3):
+                    pending = combat_state.pending_choice
+                    if pending is None:
+                        break
+                    actions = sim.get_available_actions()
+                    action = actions[0] if len(actions) == 1 else self._mcts_class().monte_carlo_tree_search(combat_state, config)[0]
+                    if action["action"] != "choose_card":
+                        break
+                    card = sim._pile(action["pile"])[action["card_index"]]
+                    picks.append({"id" : card.card_id.name, "upgraded" : bool(card.is_upgraded)})
+                    sim.perform_action(action)
+            finally:
+                self.searching = False
+        return {"picks" : picks}
 
 
 def unknown_content(combat_state) -> tuple[list[str], list[str]]:
@@ -180,6 +220,14 @@ def make_handler(searcher : Searcher, info : dict, stop : threading.Event):
                     if not isinstance(budget, (int, float)) or budget <= 0:
                         raise SearchError(400, "bad_settings", "'time_budget' must be a positive number of seconds")
                     self._send(200, searcher.search(body["state"], settings, float(budget), bool(body.get("use_potions", False))))
+                elif self.path == "/choose":
+                    body = self._body()
+                    if not isinstance(body.get("state"), dict) or not isinstance(body.get("play"), dict):
+                        raise SearchError(400, "bad_request", "missing 'state' or 'play'")
+                    budget = body.get("time_budget", DEFAULT_TIME_BUDGET)
+                    if not isinstance(budget, (int, float)) or budget <= 0:
+                        raise SearchError(400, "bad_settings", "'time_budget' must be a positive number of seconds")
+                    self._send(200, searcher.choose(body["state"], body["play"], body.get("offered") or [], body.get("settings") or {}, float(budget)))
                 elif self.path == "/fight_over":
                     searcher.fight_over()
                     self._send(200, {"ok": True})

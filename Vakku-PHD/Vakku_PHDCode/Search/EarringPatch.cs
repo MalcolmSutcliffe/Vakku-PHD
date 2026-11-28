@@ -41,7 +41,7 @@ public static class EarringPlayPatch
         int cardsPlayed = 0;
         bool hitCap;
         var thinking = new Thinking(earring.Owner.Creature, settings.ThinkingBubble);
-        using (CardSelectCmd.PushSelector(new VakuuCardSelector()))
+        using (CardSelectCmd.PushSelector(new PlannedSelector()))
         {
             int startTurn = earring.Owner.PlayerCombatState.TurnNumber;
             bool searchWorks = true;
@@ -90,6 +90,7 @@ public static class EarringPlayPatch
                 }
                 await card.SpendResources();
                 await CardCmd.AutoPlay(choiceContext, card, target, AutoPlayType.Default, skipXCapture: true);
+                PlannedSelector.ClearPlan();
             }
             hitCap = cardsPlayed >= MaxCards;
         }
@@ -120,6 +121,7 @@ public static class EarringPlayPatch
         LastFight.Record(state, reply.Raw);
         foreach (var warning in reply.Warnings) MainFile.Logger.Warn($"[sidecar] {warning}");
 
+        PlannedSelector.SetPlan(reply.Stats, state, reply.Action);
         string kind = reply.Action.GetProperty("action").GetString() ?? "";
         var handNow = PileType.Hand.GetPile(player).Cards.Select(c => c.Id.Entry);
         int sims = reply.Stats.ValueKind == JsonValueKind.Object && reply.Stats.TryGetProperty("num_sims", out var ns) && ns.ValueKind == JsonValueKind.Number ? ns.GetInt32() : -1;

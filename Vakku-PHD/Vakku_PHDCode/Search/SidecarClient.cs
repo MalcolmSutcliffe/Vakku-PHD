@@ -74,6 +74,38 @@ public static class SidecarClient
         return new Reply(root.GetProperty("action").Clone(), root.TryGetProperty("stats", out var s) ? s.Clone() : default, warnings, text);
     }
 
+    /// <summary>The cards to take on the pick screen that `action` (a play made from `state`) opened: [(id, upgraded)], or null when the sidecar has no answer.</summary>
+    public static async Task<List<(string Id, bool Upgraded)>?> Choose(Dictionary<string, object?> state, JsonElement action, List<Dictionary<string, object?>> offered, ModSettings settings)
+    {
+        if (_failed || _process == null) return null;
+        try
+        {
+            var body = new Dictionary<string, object?>
+            {
+                ["state"] = state,
+                ["play"] = action,
+                ["offered"] = offered,
+                ["settings"] = settings.SearchSettings(),
+                ["time_budget"] = Math.Max(1.0, settings.SearchSeconds / 2.0),
+            };
+            using var content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(settings.SearchSeconds * 2 + 10));
+            using var response = await Http.PostAsync($"{_process.BaseUrl}/choose", content, cts.Token);
+            string text = await response.Content.ReadAsStringAsync(cts.Token);
+            if (!response.IsSuccessStatusCode) { MainFile.Logger.Warn($"choose refused ({(int)response.StatusCode}): {text}"); return null; }
+            using var doc = JsonDocument.Parse(text);
+            var picks = new List<(string, bool)>();
+            foreach (var p in doc.RootElement.GetProperty("picks").EnumerateArray())
+                picks.Add((p.GetProperty("id").GetString() ?? "", p.GetProperty("upgraded").GetBoolean()));
+            return picks;
+        }
+        catch (Exception e)
+        {
+            MainFile.Logger.Warn($"choose failed, taking the first options: {e.Message}");
+            return null;
+        }
+    }
+
     /// <summary>The root moves of the search under way and their visits so far, or null when it cannot be read.</summary>
     public static async Task<JsonElement?> Progress()
     {
