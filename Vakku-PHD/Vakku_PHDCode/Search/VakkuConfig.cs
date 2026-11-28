@@ -9,6 +9,7 @@ public class VakkuConfig : SimpleModConfig
     [ConfigSection("Earring")]
     public static bool ExtraEnergy { get; set; } = true;
     public static bool EveryTurn { get; set; } = false;
+    public static bool DevilVakku { get; set; } = false;
     [ConfigSlider(0.25, 5, 0.25, Format = "{0:0.00} s")]
     public static double SearchSeconds { get; set; } = 1.0;
     public static bool ObserveOnly { get; set; } = false;

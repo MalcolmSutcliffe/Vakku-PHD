@@ -5,6 +5,8 @@
   "VAKKU_PHD-EXTRA_ENERGY.hover.desc": "The relic's +1 energy per turn. Turn this off to play it as a pure autoplayer.",
   "VAKKU_PHD-EVERY_TURN.title": "Play every turn",
   "VAKKU_PHD-EVERY_TURN.hover.desc": "Vanilla plays cards on turn 1 only. On: it plays your hand on every turn.",
+  "VAKKU_PHD-DEVIL_VAKKU.title": "Devil Vakku",
+  "VAKKU_PHD-DEVIL_VAKKU.hover.desc": "Vakku searches for the worst plays instead. He only ends the turn when there are no card plays left.",
   "VAKKU_PHD-SEARCH_SECONDS.title": "Search time",
   "VAKKU_PHD-SEARCH_SECONDS.hover.desc": "How long it thinks before each card.",
   "VAKKU_PHD-OBSERVE_ONLY.title": "Observe only",

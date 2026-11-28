@@ -181,6 +181,7 @@ class SearchConfig:
     outcome_c : float = 2.0
     outcome_alpha : float = 0.5          # a chance node keeps at most outcome_c * visits ** outcome_alpha distinct sampled outcomes
     max_rollout_turns : int = 50
+    devil : bool = False                # Devil Vakku: search for the worst move. Never drinks potions, and ends the turn only when nothing else is legal
     early_exit : bool = True             # allows the sim to exit early
     prefer_info : bool = True            # among tied root moves, play the one whose outcome is not yet known (a draw) first
     rollout : RolloutPolicy = RolloutPolicy.ClaudeHeuristic

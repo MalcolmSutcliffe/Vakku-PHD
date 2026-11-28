@@ -83,6 +83,7 @@ class sts2_MCTS:
     _reward_hi : float = -math.inf
     _potions_on : bool = True           # potion moves are part of the tree being searched
     _tree_potions : bool | None = None  # whether the tree under _root_node was built with potion moves (a tree is only reused for the same setting)
+    _tree_devil : bool = False          # whether the tree under _root_node was searched as the devil
     _latch : frozenset | None = None    # the potions held when the gate opened: potions stay allowed until one of them has been used
     _reward : RewardParams | None = None        # the reward of the search config in `_reward_source`, as the search uses it (see _reward_params)
     _reward_source : SearchConfig | None = None
@@ -102,16 +103,19 @@ class sts2_MCTS:
         run again with the potions allowed at every turn, and they stay allowed from then on until one of the potions held then has been
         used. Without `config.potions.gated` every search allows them."""
         search_started = time.perf_counter()
+        if config.devil:        # the paired and order checks look for the best move
+            config = dataclasses.replace(config, paired_scenarios=0, order_check=False)
         gate = config.potions
         self._search_config = config
 
         # a new fight starts with the gate closed
         if self._is_new_fight(combat_state):
             self._latch = None
-        self._potions_on = self._potions_allowed(combat_state, gate)
+        self._potions_on = not config.devil and self._potions_allowed(combat_state, gate)
 
         # check if can reroot tree at a saved state (a tree built with the other potion setting is not kept: its moves differ)
-        reused = config.reuse_tree and self._tree_potions == self._potions_on and self._reroot(combat_state)
+        # (nor one built for the other side of devil: its rewards have the opposite sign)
+        reused = config.reuse_tree and self._tree_devil == config.devil and self._tree_potions == self._potions_on and self._reroot(combat_state)
 
         # new tree, reset table
         if not reused:
@@ -124,6 +128,7 @@ class sts2_MCTS:
             self._starting_gold = combat_state.player.gold
             self._reward_lo, self._reward_hi = math.inf, -math.inf
         self._tree_potions = self._potions_on
+        self._tree_devil = config.devil
 
         inherited = self._root_node.visits
 
@@ -134,7 +139,7 @@ class sts2_MCTS:
 
         # the gate: potions were left out of that search, and some are held. If its best line is bad enough, search again with them.
         gate_info = None
-        if gate.gated and not self._potions_on and combat_state.player.potions:
+        if gate.gated and not config.devil and not self._potions_on and combat_state.player.potions:
             gate_info = self._gate_verdict(gate)
             gate_info["first_search_sims"] = self._num_sims
             gate_info["first_search_time"] = time.perf_counter() - search_started
@@ -283,7 +288,8 @@ class sts2_MCTS:
             sim_result = self._simulate_combat_rollout(path[-1]) # simulate
             self._reward_lo = min(self._reward_lo, sim_result)
             self._reward_hi = max(self._reward_hi, sim_result)
-            backpropagate(path, sim_result, self._information_bonuses(path), self._last_won, self._last_hp)
+            # the devil's tree maximizes the negated reward, so every part that picks the highest picks the worst
+            backpropagate(path, -sim_result if self._search_config.devil else sim_result, self._information_bonuses(path), self._last_won, self._last_hp)
 
     ### The potion gate
     ### Potions are not priced in HP. A search leaves them out, and only when the fight looks bad (it is lost too often, or costs too much of the max HP)
@@ -574,7 +580,7 @@ class sts2_MCTS:
                     return path
                 # if node has not yet been expanded, expand it
                 if not node.is_expanded:
-                    expand_node(node, self._table, self._potions_on)
+                    expand_node(node, self._table, self._potions_on, self._search_config.devil)
                 # if node has unvisited child, return that
                 leaf = get_unvisited_child(node)
                 if leaf is not None:
@@ -631,6 +637,8 @@ class sts2_MCTS:
 
             if len(actions) == 0:
                 break
+            if self._search_config.devil:
+                actions = devil_actions(actions)
 
             action = rollout_policy(c, actions, self._search_config.rollout, self._search_config.heuristic, self._rollout_danger())
             
@@ -784,12 +792,19 @@ def get_unvisited_child(node : sts2_Node):
             return child
     return None
 
-def expand_node(node : sts2_Node, table : dict | None = None, allow_potions : bool = True):
+def devil_actions(actions : list[dict]) -> list[dict]:
+    """The moves Devil Vakku may make: no potions, and end_turn only when there is nothing else."""
+    actions = [a for a in actions if a["action"] != "use_potion"] or actions
+    return [a for a in actions if a["action"] != "end_turn"] or actions
+
+def expand_node(node : sts2_Node, table : dict | None = None, allow_potions : bool = True, devil : bool = False):
     """Gives `node` a child for every move (identical ones once). Without `allow_potions` the potion moves are left out."""
     c = CombatSimulator(node.state)
     actions = c.get_available_actions()
     if not allow_potions:
         actions = [a for a in actions if a["action"] != "use_potion"] or actions
+    if devil:
+        actions = devil_actions(actions)
     actions = cull_identical_actions(c, actions)
 
     # expand node

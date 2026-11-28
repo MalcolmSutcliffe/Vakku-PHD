@@ -69,7 +69,7 @@ class Searcher:
                 config = _with_potion_prices(config, prices)
         except (KeyError, ValueError, TypeError) as e:
             raise SearchError(400, "bad_settings", str(e))
-        if not use_potions:         # the search cannot drink what it does not see
+        if config.devil or not use_potions:         # the search cannot drink what it does not see
             state = _without_potions(state)
         try:
             combat_state = CombatState.from_dict(state)
@@ -81,6 +81,9 @@ class Searcher:
         warnings = [f"card not modelled, searched as a Wound: {name}" for name in unknown_cards]
         with self._lock:
             actions = CombatSimulator(combat_state).get_available_actions()
+            if config.devil and actions:
+                from agents.sts2_MCTS.MCTS import devil_actions
+                actions = devil_actions(actions)
             if not actions:
                 raise SearchError(422, "bad_request", "no action is available in this state")
             if len(actions) == 1:

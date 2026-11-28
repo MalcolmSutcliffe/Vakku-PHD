@@ -10,7 +10,8 @@ public sealed class ModSettings
     public bool ExtraEnergy => VakkuConfig.ExtraEnergy;
     public bool EveryTurn => VakkuConfig.EveryTurn;
     public double SearchSeconds => VakkuConfig.SearchSeconds;
-    public bool UsePotions => VakkuConfig.UsePotions;
+    public bool DevilVakku => VakkuConfig.DevilVakku;
+    public bool UsePotions => VakkuConfig.UsePotions && !DevilVakku;     // the devil leaves potions alone
     public bool PotionsOnlyInDanger => VakkuConfig.PotionsOnlyInDanger;
     public int PairedScenarios => VakkuConfig.PairedScenarios;
 
@@ -30,6 +31,7 @@ public sealed class ModSettings
             ["goopy_growth_hp"] = VakkuConfig.GoopyGrowthHp,
             ["paired_scenarios"] = PairedScenarios,
         };
+        if (DevilVakku) settings["devil"] = true;
         if (UsePotions)
         {
             settings["gated"] = PotionsOnlyInDanger;
